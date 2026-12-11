@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v1.2.1 (2026-12-11)
+
+### Bug Fixes
+
+- Keep gradients through orthonorm weights when differentiable_ortho=False
+  ([`70559fb`](https://github.com/shaham-lab/SpectralNet/commit/70559fb58c8ea895990e8a6e83f77b8383a01099))
+
+
 ## v1.2.0 (2026-12-11)
 
 ### Features
