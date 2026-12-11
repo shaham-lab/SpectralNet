@@ -17,6 +17,9 @@ class SpectralNetModel(nn.Module):
     `differentiable_ortho=False` restores the original SpectralNet scheme: the
     weights come from a separate orthogonalization batch and gradients flow
     through them.
+
+    `tanh_output` controls the final tanh activation. By default it is used only
+    with `differentiable_ortho=False`, matching the original architecture.
     """
 
     def __init__(
@@ -25,6 +28,7 @@ class SpectralNetModel(nn.Module):
         input_dim: int,
         differentiable_ortho: bool = True,
         ortho_momentum: float = None,
+        tanh_output: bool = None,
     ):
         super(SpectralNetModel, self).__init__()
         self.architecture = architecture
@@ -34,14 +38,21 @@ class SpectralNetModel(nn.Module):
         self.ortho_momentum = ortho_momentum
         self.orthonorm_weights = None
         self._second_moment = None  # EMA of Y^T Y / m, used when ortho_momentum is set
+        # The QR layer already fixes the output's scale, so a final tanh adds
+        # nothing there and lets training drift into saturated, wrong cuts late
+        # in training. Keep it only for the original fixed-weights scheme.
+        if tanh_output is None:
+            tanh_output = not differentiable_ortho
+        self.tanh_output = tanh_output
 
         current_dim = self.input_dim
         for i, layer in enumerate(self.architecture):
             next_dim = layer
             if i == len(self.architecture) - 1:
-                self.layers.append(
-                    nn.Sequential(nn.Linear(current_dim, next_dim), nn.Tanh())
-                )
+                head = [nn.Linear(current_dim, next_dim)]
+                if self.tanh_output:
+                    head.append(nn.Tanh())
+                self.layers.append(nn.Sequential(*head))
             else:
                 self.layers.append(
                     nn.Sequential(nn.Linear(current_dim, next_dim), nn.LeakyReLU())

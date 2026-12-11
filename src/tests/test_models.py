@@ -83,11 +83,24 @@ class TestSpectralNetModel:
         model = SpectralNetModel(architecture=arch, input_dim=10)
         assert len(model.layers) == len(arch)
 
-    def test_last_layer_uses_tanh(self):
+    @staticmethod
+    def _n_tanh(model):
+        return sum(isinstance(m, nn.Tanh) for m in model.layers[-1].modules())
+
+    def test_last_layer_uses_tanh_in_fixed_weights_mode(self):
+        model = SpectralNetModel(architecture=[16, 4], input_dim=8, differentiable_ortho=False)
+        assert self._n_tanh(model) == 1
+
+    def test_last_layer_is_linear_in_differentiable_mode(self):
         model = self._make_model(arch=(16, 4), input_dim=8)
-        last_layer = model.layers[-1]
-        activations = [m for m in last_layer.modules() if isinstance(m, nn.Tanh)]
-        assert len(activations) == 1
+        assert self._n_tanh(model) == 0
+
+    def test_tanh_output_override(self):
+        on = SpectralNetModel(architecture=[16, 4], input_dim=8, tanh_output=True)
+        off = SpectralNetModel(
+            architecture=[16, 4], input_dim=8, differentiable_ortho=False, tanh_output=False
+        )
+        assert self._n_tanh(on) == 1 and self._n_tanh(off) == 0
 
     def test_hidden_layers_use_leaky_relu(self):
         model = self._make_model(arch=(16, 8, 4), input_dim=8)
