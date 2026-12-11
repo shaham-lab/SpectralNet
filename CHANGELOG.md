@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v1.2.0 (2026-12-11)
+
+### Features
+
+- Differentiable QR orthonormalization layer in SpectralNetModel
+  ([`ad542ab`](https://github.com/shaham-lab/SpectralNet/commit/ad542ab39aacc764b2f442a15a5a519054f2f356))
+
+
 ## v1.1.0 (2026-04-27)
 
 ### Features
