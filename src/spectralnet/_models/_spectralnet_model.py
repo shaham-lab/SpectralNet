@@ -13,6 +13,10 @@ class SpectralNetModel(nn.Module):
     Eval mode: Y = Y_tilde @ orthonorm_weights, using detached weights stored
     from training batches (the latest batch, or an EMA of the second-moment
     matrix if `ortho_momentum` is set).
+
+    `differentiable_ortho=False` restores the original SpectralNet scheme: the
+    weights come from a separate orthogonalization batch and gradients flow
+    through them.
     """
 
     def __init__(
@@ -53,20 +57,32 @@ class SpectralNetModel(nn.Module):
         return Q * signs, signs.unsqueeze(1) * R
 
     def _make_orthonorm_weights(self, Y: torch.Tensor) -> torch.Tensor:
-        """Detached weights W with (Y W)^T (Y W) / m = I, for eval-mode use."""
-        with torch.no_grad():
+        """Weights W with (Y W)^T (Y W) / m = I.
+
+        With `differentiable_ortho=True` the weights are detached (they are only
+        used in eval mode). With `differentiable_ortho=False` (the original
+        SpectralNet scheme) they keep their autograd graph, as in the original
+        implementation: the trainer computes them from an orthogonalization
+        batch, and the gradient step backpropagates through them. Detaching them
+        there lets the network collapse its output to a single point.
+        """
+        track_grad = not self.differentiable_ortho and torch.is_grad_enabled()
+        with torch.set_grad_enabled(track_grad):
             Y = Y.float()
             m = Y.shape[0]
             if self.ortho_momentum is None:
                 _, R = self._canonical_qr(Y)
                 return m**0.5 * torch.linalg.inv(R)
-            # EMA of the second-moment matrix, then W = L^{-T} with L L^T = M
+            # EMA of the second-moment matrix, then W = L^{-T} with L L^T = M.
+            # Only the current batch carries gradient; the history is detached
+            # so the graph does not grow across steps.
             M = Y.T @ Y / m
             if self._second_moment is None:
-                self._second_moment = M
+                ema = M
             else:
-                self._second_moment.lerp_(M, self.ortho_momentum)
-            L = torch.linalg.cholesky(self._second_moment)
+                ema = torch.lerp(self._second_moment, M, self.ortho_momentum)
+            self._second_moment = ema.detach()
+            L = torch.linalg.cholesky(ema)
             return torch.linalg.inv(L).T
 
     def forward(

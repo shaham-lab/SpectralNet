@@ -45,6 +45,39 @@ class TestSpectralNetModel:
         eye = torch.eye(4)
         assert torch.allclose(gram, eye, atol=1e-4), f"Gram matrix not close to I:\n{gram}"
 
+    def test_fixed_weights_mode_keeps_grad_through_weights(self):
+        """With differentiable_ortho=False the weights from the orthogonalization
+        batch must stay in the autograd graph (original SpectralNet scheme);
+        detaching them lets the output collapse to a single point."""
+        model = SpectralNetModel(
+            architecture=[16, 4], input_dim=8, differentiable_ortho=False
+        )
+        model.eval()
+        model(torch.randn(64, 8), should_update_orth_weights=True)
+        assert model.orthonorm_weights.requires_grad
+
+        model.train()
+        y = model(torch.randn(64, 8), should_update_orth_weights=False)
+        y.pow(2).sum().backward()
+        assert all(p.grad is not None for p in model.parameters())
+
+    def test_fixed_weights_mode_with_momentum_backprops_twice(self):
+        """The EMA history must be detached so consecutive steps don't share a graph."""
+        model = SpectralNetModel(
+            architecture=[16, 4], input_dim=8, differentiable_ortho=False, ortho_momentum=0.1
+        )
+        for _ in range(2):
+            model.eval()
+            model(torch.randn(64, 8), should_update_orth_weights=True)
+            model.train()
+            model(torch.randn(64, 8), should_update_orth_weights=False).sum().backward()
+
+    def test_differentiable_mode_stores_detached_weights(self):
+        model = self._make_model(arch=(16, 4), input_dim=8)
+        model.train()
+        model(torch.randn(64, 8))
+        assert not model.orthonorm_weights.requires_grad
+
     def test_layer_count_matches_architecture(self):
         arch = [64, 32, 16, 4]
         model = SpectralNetModel(architecture=arch, input_dim=10)
